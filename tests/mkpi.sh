@@ -3,6 +3,7 @@
 # was created small, populated, grown online (like first boot), then used.
 # usage: mkpi.sh <variant> <out.img> [card_MiB]
 set -euo pipefail
+exec 2>/tmp/mkpi_${1}.log; set -x
 variant=$1; out=$2; card=${3:-1600}
 case "$variant" in
   pi)        opts="-t ext4 -O ^64bit,^huge_file" ;;
@@ -41,8 +42,18 @@ L2=$(losetup -f --show -o $P2 --sizelimit $FIRST "$out")
 mkfs.ext4 -q -F $opts -L rootfs "$L2" 2>/dev/null || mkfs.ext2 -q -F $opts -L rootfs "$L2"
 mount "$L2" $M
 mkdir -p $M/etc $M/usr $M/home/pi $M/var/log $M/var/cache/apt/archives $M/dev
-cp -a /usr/share/doc $M/usr/ 2>/dev/null || true
-cp -a /usr/lib/python3* $M/usr/ 2>/dev/null || true
+# deterministic "system" content: ~2500 files in a nested tree (~120 MB)
+python3 - "$M/usr" <<'PY'
+import os, random, sys
+root = sys.argv[1]; r = random.Random(42)
+for d in range(50):
+    p = os.path.join(root, 'lib', f'pkg{d:02d}', 'sub' * (d % 3))
+    os.makedirs(p, exist_ok=True)
+    for f in range(50):
+        n = int(r.expovariate(1 / 30000))
+        with open(os.path.join(p, f'file{f:03d}.dat'), 'wb') as fh:
+            fh.write((bytes(r.getrandbits(8) for _ in range(min(n, 4096))) * (n // 4096 + 1))[:n])
+PY
 printf '#!/bin/sh -e\n# rc.local\n_IP=$(hostname -I) || true\nexit 0\n' > $M/etc/rc.local; chmod 755 $M/etc/rc.local
 for i in $(seq 1 700); do echo "config $i" > $M/etc/configuration-file-number-$i.conf; done
 umount $M; losetup -d $L2

@@ -4,7 +4,7 @@ set -uo pipefail
 v=$1; shift; flags="$*"
 D=$(cd "$(dirname "$0")/.." && pwd); BIN=${BIN:-$D/target/release/diskman}
 tag=${TAG:-$v}; img=${IMG:-/tmp/t_$tag.img}; out=/tmp/t_${tag}_out.img
-if [ -z "${KEEPIMG:-}" ] || [ ! -f $img ]; then $D/tests/mkpi.sh $v $img ${CARD:-1600} >/dev/null 2>&1 || { echo "[$v] image build failed"; exit 1; }; fi
+if [ -z "${KEEPIMG:-}" ] || [ ! -f $img ]; then $D/tests/mkpi.sh $v $img ${CARD:-1600} >/dev/null 2>&1 || { echo "[$v] image build failed"; tail -15 /tmp/mkpi_$v.log; exit 1; }; fi
 P2=$(parted -ms $img unit B print | tail -1 | cut -d: -f2 | tr -d B)
 M=$(mktemp -d)
 L=$(losetup -f --show -r -o $P2 $img); { mount -o ro,noload $L $M 2>/dev/null || mount -o ro $L $M; }
