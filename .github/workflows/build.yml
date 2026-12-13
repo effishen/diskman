@@ -15,6 +15,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $v"; exit 1; }
       - name: Build
         run: cargo build --profile dist
       - name: Unit tests
@@ -22,15 +28,23 @@ jobs:
       - name: Smoke test
         shell: bash
         run: ./target/dist/diskman.exe --version
+      - name: Checksum
+        shell: bash
+        run: cd target/dist && sha256sum diskman.exe | tee diskman.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: diskman-windows-x64
-          path: target/dist/diskman.exe
+          path: |
+            target/dist/diskman.exe
+            target/dist/diskman.exe.sha256
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: target/dist/diskman.exe
+          files: |
+            target/dist/diskman.exe
+            target/dist/diskman.exe.sha256
+          generate_release_notes: true
 
   linux-e2e:
     runs-on: ubuntu-latest

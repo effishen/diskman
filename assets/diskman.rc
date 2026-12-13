@@ -1,9 +1,9 @@
 #include <winver.h>
-1 ICON "diskman.ico"
-1 24 "diskman.manifest"
+1 ICON "@ICON@"
+1 24 "@MANIFEST@"
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION @VERSIONC@
+PRODUCTVERSION @VERSIONC@
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -13,12 +13,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "effishen"
       VALUE "FileDescription", "diskman - disk imager and PiShrink for Windows"
-      VALUE "FileVersion", "0.1.0"
+      VALUE "FileVersion", "@VERSION@"
       VALUE "InternalName", "diskman"
       VALUE "LegalCopyright", "GPL-3.0-or-later"
       VALUE "OriginalFilename", "diskman.exe"
       VALUE "ProductName", "diskman"
-      VALUE "ProductVersion", "0.1.0"
+      VALUE "ProductVersion", "@VERSION@"
     END
   END
   BLOCK "VarFileInfo"

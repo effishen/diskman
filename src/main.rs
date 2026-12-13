@@ -41,6 +41,7 @@ fn main() {
         // No arguments, or a single image file ("Open with diskman" / dropped on the exe): open the window.
         let open_file = (args.len() == 2 && std::path::Path::new(&args[1]).is_file())
             .then(|| std::path::PathBuf::from(&args[1]));
+        update::cleanup_old();
         if args.len() <= 1 || open_file.is_some() {
             if let Err(e) = gui::run(open_file) {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{

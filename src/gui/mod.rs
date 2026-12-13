@@ -32,6 +32,16 @@ enum Screen {
 
 type Slot<T> = Arc<Mutex<Option<Result<T, String>>>>;
 
+#[derive(Clone)]
+enum UpdState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(crate::update::Release),
+    Installed(String),
+    Failed(String),
+}
+
 #[derive(Default, Clone)]
 struct Success {
     title: String,
@@ -124,7 +134,10 @@ pub struct App {
     verbose: bool,
     debug_log: bool,
     check_updates: bool,
-    update_msg: Arc<Mutex<Option<String>>>,
+    upd: Arc<Mutex<UpdState>>,
+    upd_job: Option<Arc<Job>>,
+    upd_done: Arc<Mutex<Option<Result<PathBuf, String>>>>,
+    upd_open: bool,
     admin: bool,
 }
 
@@ -277,18 +290,230 @@ impl App {
             verbose: false,
             debug_log: false,
             check_updates: true,
-            update_msg: Arc::new(Mutex::new(None)),
+            upd: Arc::new(Mutex::new(UpdState::Idle)),
+            upd_job: None,
+            upd_done: Arc::new(Mutex::new(None)),
+            upd_open: false,
             admin: crate::disk::is_admin(),
         };
+        app.load_settings();
         app.refresh_disks();
-        let (msg, ctx) = (app.update_msg.clone(), cc.egui_ctx.clone());
+        if app.check_updates {
+            app.check_for_update(&cc.egui_ctx);
+        }
+        app
+    }
+
+    // ------------------------------------------------------------ settings
+    fn settings_path() -> Option<PathBuf> {
+        let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+        Some(PathBuf::from(base).join("diskman").join("settings.ini"))
+    }
+
+    fn load_settings(&mut self) {
+        let Some(p) = Self::settings_path() else {
+            return;
+        };
+        let Ok(text) = std::fs::read_to_string(p) else {
+            return;
+        };
+        for line in text.lines() {
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let on = v.trim() == "1";
+            match k.trim() {
+                "check_updates" => self.check_updates = on,
+                "verbose" => self.verbose = on,
+                "debug_log" => self.debug_log = on,
+                _ => {}
+            }
+        }
+    }
+
+    fn save_settings(&self) {
+        let Some(p) = Self::settings_path() else {
+            return;
+        };
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let b = |x: bool| if x { "1" } else { "0" };
+        let _ = std::fs::write(
+            p,
+            format!(
+                "check_updates={}\nverbose={}\ndebug_log={}\n",
+                b(self.check_updates),
+                b(self.verbose),
+                b(self.debug_log)
+            ),
+        );
+    }
+
+    // ------------------------------------------------------------ updates
+    fn check_for_update(&mut self, ctx: &egui::Context) {
+        if matches!(*self.upd.lock().unwrap(), UpdState::Checking) {
+            return;
+        }
+        *self.upd.lock().unwrap() = UpdState::Checking;
+        let (slot, ctx) = (self.upd.clone(), ctx.clone());
         std::thread::spawn(move || {
-            if let Some(m) = crate::update::check_message() {
-                *msg.lock().unwrap() = Some(m);
-                ctx.request_repaint();
+            let st = match crate::update::check() {
+                Ok(Some(r)) => UpdState::Available(r),
+                Ok(None) => UpdState::UpToDate,
+                Err(e) => UpdState::Failed(format!("{e:#}")),
+            };
+            *slot.lock().unwrap() = st;
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_update(&mut self, rel: crate::update::Release) {
+        let job = Job::new();
+        self.upd_job = Some(job.clone());
+        *self.upd_done.lock().unwrap() = None;
+        self.upd_open = true;
+        let done = self.upd_done.clone();
+        std::thread::spawn(move || {
+            let rep = JobReporter::new(job.clone());
+            let r = crate::update::install(&rel, &rep).map_err(|e| format!("{e:#}"));
+            *done.lock().unwrap() = Some(r);
+            job.state.lock().unwrap().finished = Some(Ok(String::new()));
+        });
+    }
+
+    fn update_banner(&mut self, ui: &mut Ui) {
+        let st = self.upd.lock().unwrap().clone();
+        let UpdState::Available(rel) = st else { return };
+        let running = self.running();
+        egui::Frame::new()
+            .fill(ACCENT_SOFT)
+            .stroke(egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.35)))
+            .corner_radius(egui::CornerRadius::same(R_CARD))
+            .inner_margin(egui::Margin::symmetric(16, 12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    icon_badge(ui, Icon::Backup, 38.0, Color32::WHITE, ACCENT);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(format!("diskman {} is available", rel.version()))
+                                .font(semibold(15.0)),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "You have {}.",
+                                    crate::update::current_version()
+                                ))
+                                .color(MUTED)
+                                .size(13.0),
+                            );
+                            if !rel.page_url.is_empty() && link(ui, "What's new").clicked() {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(&rel.page_url));
+                            }
+                        });
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button(ui, "Update now", Kind::Primary, !running).clicked() {
+                            self.start_update(rel.clone());
+                        }
+                    });
+                });
+            });
+        ui.add_space(10.0);
+    }
+
+    fn ui_update_dialog(&mut self, ctx: &egui::Context) {
+        if !self.upd_open {
+            return;
+        }
+        let done = self.upd_done.lock().unwrap().clone();
+        let version = match &*self.upd.lock().unwrap() {
+            UpdState::Available(r) => r.version().to_string(),
+            _ => String::new(),
+        };
+        let mut close = false;
+        egui::Modal::new(egui::Id::unique("update")).frame(modal_frame()).show(ctx, |ui| {
+            ui.set_width(420.0);
+            match &done {
+                None => {
+                    ui.label(RichText::new(format!("Updating to diskman {version}")).font(semibold(19.0)));
+                    ui.add_space(10.0);
+                    let (stage, d, t) = self
+                        .upd_job
+                        .as_ref()
+                        .map(|j| {
+                            let s = j.state.lock().unwrap();
+                            (s.stage.clone(), s.done, s.total)
+                        })
+                        .unwrap_or_default();
+                    ui.label(RichText::new(if stage.is_empty() { "Starting…".into() } else { stage }).color(MUTED));
+                    ui.add_space(6.0);
+                    progress_bar(ui, (t > 0).then(|| d as f32 / t as f32), ACCENT);
+                    ui.add_space(4.0);
+                    if t > 0 {
+                        ui.label(RichText::new(format!("{} of {}", size_str(d), size_str(t))).color(MUTED).size(12.5));
+                    }
+                    ui.ctx().request_repaint_after(Duration::from_millis(100));
+                    ui.add_space(12.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button(ui, "Cancel", Kind::Secondary, true).clicked() {
+                            if let Some(j) = &self.upd_job {
+                                j.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
+                        }
+                    });
+                }
+                Some(Ok(exe)) => {
+                    ui.horizontal(|ui| {
+                        icon_badge(ui, Icon::Check, 40.0, SUCCESS, SUCCESS_SOFT);
+                        ui.label(RichText::new(format!("diskman {version} is installed")).font(semibold(19.0)));
+                    });
+                    ui.add_space(8.0);
+                    ui.label("Restart diskman to start using it. If you choose Later, the new version opens next time.");
+                    ui.add_space(14.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button(ui, "Restart now", Kind::Primary, true).clicked() {
+                            crate::update::restart(exe);
+                        }
+                        if button(ui, "Later", Kind::Secondary, true).clicked() {
+                            close = true;
+                            *self.upd.lock().unwrap() = UpdState::Installed(version.clone());
+                        }
+                    });
+                }
+                Some(Err(e)) => {
+                    ui.horizontal(|ui| {
+                        icon_badge(ui, Icon::Alert, 40.0, DANGER, DANGER_SOFT);
+                        ui.label(RichText::new("The update didn't finish").font(semibold(19.0)));
+                    });
+                    ui.add_space(8.0);
+                    ui.label(if e == "cancelled" {
+                        "You cancelled it. Nothing was changed.".to_string()
+                    } else {
+                        "Nothing was changed; you're still on the current version.".to_string()
+                    });
+                    if e != "cancelled" {
+                        ui.add_space(6.0);
+                        egui::Frame::new().fill(DANGER_SOFT).corner_radius(egui::CornerRadius::same(R_CTRL)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(e).color(DANGER).size(12.5));
+                        });
+                    }
+                    ui.add_space(14.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button(ui, "Close", Kind::Primary, true).clicked() {
+                            close = true;
+                        }
+                    });
+                }
             }
         });
-        app
+        if close {
+            self.upd_open = false;
+            self.upd_job = None;
+        }
     }
 
     fn refresh_disks(&mut self) {
@@ -758,10 +983,7 @@ impl App {
             "Pick a task, or drop an image file anywhere on this window.",
         );
         if self.check_updates {
-            if let Some(m) = self.update_msg.lock().unwrap().clone() {
-                notice(ui, Icon::Alert, &m, ACCENT, ACCENT_SOFT);
-                ui.add_space(8.0);
-            }
+            self.update_banner(ui);
         }
         ui.add_space(6.0);
         let gap = 16.0;
@@ -1792,12 +2014,34 @@ impl App {
                 ui.label(RichText::new("Settings").font(semibold(19.0)));
                 ui.add_space(8.0);
                 toggle_row(ui, &mut self.check_updates, "Check for updates", "Looks for a newer release on GitHub at startup.");
+                ui.horizontal(|ui| {
+                    let st = self.upd.lock().unwrap().clone();
+                    let (text, col) = match &st {
+                        UpdState::Idle => ("".to_string(), MUTED),
+                        UpdState::Checking => ("Checking…".to_string(), MUTED),
+                        UpdState::UpToDate => (format!("You have the latest version ({}).", crate::update::current_version()), SUCCESS),
+                        UpdState::Available(r) => (format!("diskman {} is available.", r.version()), ACCENT),
+                        UpdState::Installed(v) => (format!("diskman {v} is installed; restart to use it."), SUCCESS),
+                        UpdState::Failed(e) => (format!("Couldn't check: {e}"), WARN),
+                    };
+                    if link(ui, "Check now").clicked() {
+                        self.check_for_update(ui.ctx());
+                    }
+                    if let UpdState::Available(r) = &st {
+                        if !self.running() && link(ui, "Update now").clicked() {
+                            self.start_update(r.clone());
+                            close = true;
+                        }
+                    }
+                    ui.add(egui::Label::new(RichText::new(text).color(col).size(12.5)).truncate());
+                });
+                ui.add_space(4.0);
                 toggle_row(ui, &mut self.verbose, "Detailed log", "Show every step in the details view.");
                 toggle_row(ui, &mut self.debug_log, "Save a debug log file when shrinking", "Writes diskman.log next to the result.");
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(4.0);
-                ui.label(RichText::new(format!("diskman {}", env!("CARGO_PKG_VERSION"))).font(semibold(14.0)));
+                ui.label(RichText::new(format!("diskman {}", crate::update::current_version())).font(semibold(14.0)));
                 ui.label(RichText::new("Free software under the GNU GPL v3. Shrinking is a native re-implementation of PiShrink.").color(MUTED).size(12.5));
                 ui.hyperlink_to("github.com/effishen/diskman", "https://github.com/effishen/diskman");
                 ui.add_space(10.0);
@@ -1809,6 +2053,7 @@ impl App {
             });
             if close {
                 self.settings_open = false;
+                self.save_settings();
             }
         }
     }
@@ -1955,6 +2200,7 @@ impl eframe::App for App {
             });
 
         self.ui_dialogs(&ctx);
+        self.ui_update_dialog(&ctx);
     }
 }
 

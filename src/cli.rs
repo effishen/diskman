@@ -24,18 +24,25 @@ pub const SHRINK_HELP: &str = "Usage: diskman shrink [-adhnrsvzZf] imagefile.img
 
 pub fn usage() -> String {
     format!(
-        "diskman {} - disk imaging and PiShrink for Windows\n\n\
-Run without arguments to open the window.\n\n\
-Commands:\n\
-  shrink   Shrink a Raspberry Pi / ext4 image (PiShrink compatible flags)\n\
-  list     List disks that can be read or written\n\
-  read     Save a disk to an image file\n\
-  write    Write an image (raw, img.gz/xz/zst/zip, VHD, VHDX, VDI, VMDK, E01) to a disk\n\
-  verify   Compare an image with a disk\n\
-  hash     MD5 / SHA-1 / SHA-256 of an image or disk\n\
-  convert  Convert any supported image format to a raw .img\n\
-  info     Show the partitions of an image or disk\n\n\
-Use `diskman <command> -h` for details.\n\n{SHRINK_HELP}\n",
+        r#"diskman {} - disk imaging and PiShrink for Windows
+
+Run without arguments to open the window.
+
+Commands:
+  shrink   Shrink a Raspberry Pi / ext4 image (PiShrink compatible flags)
+  list     List disks that can be read or written
+  read     Save a disk to an image file
+  write    Write an image (raw, img.gz/xz/zst/zip, VHD, VHDX, VDI, VMDK, E01) to a disk
+  verify   Compare an image with a disk
+  hash     MD5 / SHA-1 / SHA-256 of an image or disk
+  convert  Convert any supported image format to a raw .img
+  info     Show the partitions of an image or disk
+  update   Update diskman to the latest release (--check: only check)
+
+Use `diskman <command> -h` for details.
+
+{SHRINK_HELP}
+"#,
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -130,6 +137,7 @@ pub fn main(args: Vec<String>) -> Result<i32> {
     let rest = if args.len() > 2 { &args[2..] } else { &[] };
     match cmd {
         "shrink" | "pishrink" => shrink_main(rest),
+        "update" => update_main(rest),
         "-h" | "--help" | "help" => {
             print!("{}", usage());
             Ok(0)
@@ -145,5 +153,40 @@ pub fn main(args: Vec<String>) -> Result<i32> {
                 bail!("unknown command '{cmd}'")
             }
         },
+    }
+}
+
+pub fn update_main(args: &[String]) -> Result<i32> {
+    let check_only = args.iter().any(|a| a == "--check" || a == "-c");
+    println!("diskman {}", crate::update::current_version());
+    let rel = match crate::update::check() {
+        Ok(Some(r)) => r,
+        Ok(None) => {
+            println!("You have the latest version.");
+            return Ok(0);
+        }
+        Err(e) => {
+            eprintln!("diskman: could not check for updates: {e:#}");
+            return Ok(2);
+        }
+    };
+    println!("diskman {} is available: {}", rel.version(), rel.page_url);
+    if check_only {
+        return Ok(10);
+    }
+    let rep = console_reporter(true);
+    match crate::update::install(&rel, &rep) {
+        Ok(p) => {
+            println!(
+                "Updated. The next start of {} runs version {}.",
+                p.display(),
+                rel.version()
+            );
+            Ok(0)
+        }
+        Err(e) => {
+            eprintln!("diskman: update failed: {e:#}");
+            Ok(2)
+        }
     }
 }

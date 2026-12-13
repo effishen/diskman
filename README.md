@@ -16,9 +16,16 @@ diskman is a single, dependency-free Windows program (written in Rust) that does
 
 ## Download
 
-Get `diskman.exe` from the [Releases](https://github.com/effishen/diskman/releases) page, or download
-the latest build artifact from [Actions](https://github.com/effishen/diskman/actions).
+Get `diskman.exe` from the [latest release](https://github.com/effishen/diskman/releases/latest).
 There is nothing to install. Windows asks for administrator rights because raw disk access requires them.
+
+### Updates
+
+diskman updates itself. At startup it checks GitHub for a newer release (you can turn this off in
+Settings). When there is one, the home screen offers **Update now**. diskman downloads the new
+`diskman.exe`, checks its SHA-256 against the checksum published with the release, swaps it in place
+of the running program, and offers to restart. If anything goes wrong, nothing is changed.
+From a terminal: `diskman update` (or `diskman update --check`).
 
 ## Using it
 
@@ -180,6 +187,17 @@ cargo build --release            # on Windows (MSVC or GNU toolchain)
 
 The Windows `.exe` embeds an administrator manifest and the icon (see `build.rs`). On Linux the same
 sources build a command-line-only `diskman` (useful for scripting and for the test suite).
+
+## Releasing
+
+Bump `version` in `Cargo.toml`, commit, then tag and push:
+
+```
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+CI builds `diskman.exe`, publishes it with a `diskman.exe.sha256` checksum as a GitHub release, and every
+running diskman will offer the update.
 
 ## License
 
