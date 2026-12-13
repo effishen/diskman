@@ -42,11 +42,15 @@ jobs:
         run: cargo build --release && cargo test --release
       - name: Shrink tests (real kernel-written ext2/3/4 images, e2fsck + content comparison)
         run: |
-          for v in pi ext4 pinocsum orphan noflex noresize smallinode ext3 ext2 k1 full; do sudo -E tests/run.sh $v; done
-          sudo -E LABEL=gpt TAG=gpt tests/run.sh pi
-          sudo -E LABEL=logical TAG=logical tests/run.sh pi
-          sudo -E CARD=3000 TAG=k1_3g tests/run.sh k1
+          df -h /tmp
+          sudo -E tests/run.sh pi
+          sudo -E tests/run.sh ext4
+          for v in pinocsum orphan noflex noresize smallinode ext3 ext2 k1 full; do sudo -E CLEAN=1 tests/run.sh $v; done
+          sudo -E CLEAN=1 LABEL=gpt TAG=gpt tests/run.sh pi
+          sudo -E CLEAN=1 LABEL=logical TAG=logical tests/run.sh pi
+          sudo -E CLEAN=1 CARD=3000 TAG=k1_3g tests/run.sh k1
           sudo -E DISKMAN_TEST_DEINDEX=1 KEEPIMG=1 TAG=deindex IMG=/tmp/t_pi.img tests/run.sh pi
+          sudo rm -f /tmp/t_deindex_out.img*
       - name: Extra scenarios (unclean shutdown, compression, in-place, regrow)
         run: sudo -E tests/extra.sh
       - name: Image formats

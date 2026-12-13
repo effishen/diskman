@@ -32,4 +32,7 @@ pend=$(parted -ms $o unit B print 2>/dev/null | tail -1 | cut -d: -f3)
 printf "[%-12s] fsck=%s manifest=%s boot=%s autoexpand=%s size %s -> %s (part end %s) %.1fs\n" $tag \
   $([ $frc -eq 0 ] && echo clean || echo "ERR$frc") $([ $crc -eq 0 ] && echo same || echo DIFF) $bootok $ae \
   $(stat -c %s $img) $(stat -c %s $o) "$pend" $(echo "$end - $start" | bc)
-[ $frc -eq 0 ] && [ $crc -eq 0 ] && [ $bootok = yes ] && [ "$ae" != BAD ]
+[ $frc -eq 0 ] && [ $crc -eq 0 ] && [ $bootok = yes ] && [ "$ae" != BAD ]; st=$?
+# CI runners have little disk: CLEAN=1 removes this case's images afterwards
+if [ -n "${CLEAN:-}" ]; then rm -f $img $out $out.* /tmp/m_*_$tag.json; fi
+exit $st

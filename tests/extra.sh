@@ -25,6 +25,7 @@ $BIN shrink -n -f -v /tmp/u_dirty.img /tmp/u_out.img > /tmp/x_log.txt 2>&1 && fs
   L=$(losetup -f --show -r -o $P /tmp/u_out.img); mount -o ro $L $M
   [ "$(sha256sum $M/unclean/data.bin | cut -c1-64)" = "$sha" ] && [ -f $M/unclean/f200 ] && r=0 || r=1
   umount $M; losetup -d $L; [ $r = 0 ]; } && ok "unclean image (journal replay + orphan) $(grep -c -i -E 'replay|orphan' /tmp/x_log.txt) msgs" || { ko "unclean image"; tail -5 /tmp/x_log.txt; head -20 /tmp/x_fsck.txt; }
+rm -f /tmp/u.img /tmp/u_dirty.img /tmp/u_out.img
 
 # 2. -s keeps rc.local untouched
 $BIN shrink -n -f -s /tmp/t_pi.img /tmp/s_out.img >/dev/null 2>&1 && fsck_ok /tmp/s_out.img && {
@@ -40,11 +41,13 @@ for fl in -z -Z "-a -z" "-a -Z"; do
     if [[ $f == *.gz ]]; then gzip -dc $f > /tmp/c_raw.img; else xz -dc $f > /tmp/c_raw.img; fi
     fsck_ok /tmp/c_raw.img && ok "compression $fl ($(stat -c %s $f) bytes)" || ko "compression $fl fsck"
   else ko "compression $fl"; fi
+  rm -f /tmp/c_out.img* /tmp/c_raw.img
 done
 
 # 4. in-place
 cp --sparse=always /tmp/t_ext4.img /tmp/ip.img
 $BIN shrink -n -f /tmp/ip.img >/dev/null 2>&1 && fsck_ok /tmp/ip.img && [ $(stat -c %s /tmp/ip.img) -lt 1000000000 ] && ok "in-place" || ko "in-place"
+rm -f /tmp/ip.img
 
 # 5. idempotent: shrinking an already shrunk image
 $BIN shrink -n -f /tmp/s_out.img /tmp/s2_out.img > /tmp/x_log2.txt 2>&1 && fsck_ok /tmp/s2_out.img && [ $(stat -c %s /tmp/s2_out.img) -le $(stat -c %s /tmp/s_out.img) ] && ok "second shrink stays valid ($(stat -c %s /tmp/s_out.img) -> $(stat -c %s /tmp/s2_out.img))" || { ko "second shrink"; tail -3 /tmp/x_log2.txt; }
@@ -60,7 +63,7 @@ for v in pi k1 noresize ext3; do
     mount $L $M && dd if=/dev/urandom of=$M/after-grow.bin bs=1M count=300 status=none && rm -rf $M/var/lib/many && sync && umount $M
     e2fsck -fn $L >/tmp/x_fsck.txt 2>&1 && ok "grow+use after shrink ($v)" || { ko "use after grow ($v)"; head /tmp/x_fsck.txt; }
   else ko "grow after shrink ($v)"; cat /tmp/x_rs.txt; head /tmp/x_fsck.txt; fi
-  losetup -d $L
+  losetup -d $L; rm -f /tmp/g.img
 done
 
 # 7. not an ext filesystem
