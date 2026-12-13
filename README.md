@@ -25,7 +25,8 @@ diskman updates itself. At startup it checks GitHub for a newer release (you can
 Settings). When there is one, the home screen offers **Update now**. diskman downloads the new
 `diskman.exe`, checks its SHA-256 against the checksum published with the release, swaps it in place
 of the running program, and offers to restart. If anything goes wrong, nothing is changed.
-From a terminal: `diskman update` (or `diskman update --check`).
+From a terminal: `diskman update` (or `diskman update --check`). Updates use Windows' own proxy
+settings; to force a proxy, set `DISKMAN_PROXY=host:port`.
 
 ## Using it
 

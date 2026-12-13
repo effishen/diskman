@@ -118,6 +118,25 @@ pub fn latest_release() -> Result<Release> {
 
 /// A newer release, if there is one.
 pub fn check() -> Result<Option<Release>> {
+    // Test hook: DISKMAN_UPDATE_TEST="tag|https-url|sha256" pretends that release exists.
+    if let Ok(t) = std::env::var("DISKMAN_UPDATE_TEST") {
+        let mut it = t.splitn(3, '|');
+        let (tag, url, sha) = (
+            it.next().unwrap_or("v9.9.9"),
+            it.next().unwrap_or(""),
+            it.next().unwrap_or(""),
+        );
+        return Ok(Some(Release {
+            tag: tag.into(),
+            name: tag.into(),
+            notes: String::new(),
+            page_url: format!("https://github.com/{REPO}/releases"),
+            asset_url: url.into(),
+            asset_size: 0,
+            sha256: Some(sha.to_ascii_lowercase()),
+            sha256_url: None,
+        }));
+    }
     let r = latest_release()?;
     Ok(newer(&r.tag, &current_version()).then_some(r))
 }
