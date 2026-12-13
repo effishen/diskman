@@ -1,0 +1,5 @@
+/target
+*.img
+*.img.gz
+*.img.xz
+diskman.log

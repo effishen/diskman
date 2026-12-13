@@ -1,0 +1,33 @@
+[package]
+name = "diskman"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+crc32fast = "1.5.6"
+flate2 = "1.1.11"
+liblzma = { version = "0.4.9", features = ["static", "parallel"] }
+md-5 = "0.11.0"
+ruzstd = "0.9.1"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+
+[target."cfg(windows)".dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "wgpu"] }
+rfd = "0.18.0"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_Security", "Win32_System_SystemInformation", "Win32_Networking_WinHttp", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
+
+[target."cfg(windows)".build-dependencies]
+embed-resource = "3.0.12"
+
+[profile.release]
+strip = true
+opt-level = 3
+
+# Smallest/fastest build used for published releases.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"

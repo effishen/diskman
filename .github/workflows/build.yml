@@ -1,0 +1,53 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: cargo build --profile dist
+      - name: Unit tests
+        run: cargo test --release
+      - name: Smoke test
+        shell: bash
+        run: ./target/dist/diskman.exe --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diskman-windows-x64
+          path: target/dist/diskman.exe
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/dist/diskman.exe
+
+  linux-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y e2fsprogs dosfstools mtools fdisk parted attr qemu-utils ewf-tools zstd bc
+      - name: Build
+        run: cargo build --release && cargo test --release
+      - name: Shrink tests (real kernel-written ext2/3/4 images, e2fsck + content comparison)
+        run: |
+          for v in pi ext4 pinocsum orphan noflex noresize smallinode ext3 ext2 k1 full; do sudo -E tests/run.sh $v; done
+          sudo -E LABEL=gpt TAG=gpt tests/run.sh pi
+          sudo -E LABEL=logical TAG=logical tests/run.sh pi
+          sudo -E CARD=3000 TAG=k1_3g tests/run.sh k1
+          sudo -E DISKMAN_TEST_DEINDEX=1 KEEPIMG=1 TAG=deindex IMG=/tmp/t_pi.img tests/run.sh pi
+      - name: Extra scenarios (unclean shutdown, compression, in-place, regrow)
+        run: sudo -E tests/extra.sh
+      - name: Image formats
+        run: sudo -E tests/formats.sh /tmp/t_pi_out.img
