@@ -3,6 +3,8 @@
 //! zero free space → shrink partition → truncate image → compress.
 
 use crate::compress::{Compression, compress_file};
+#[allow(unused_imports)]
+use crate::ext4::Reporter as _;
 use crate::ext4::fileops::{
     finalize, fix_link_counts, full_scan, process_orphans, set_autoexpand, whole_fs_allocator,
     zero_free,
@@ -129,7 +131,7 @@ pub fn run(opts: &ShrinkOptions, log: &JobReporter) -> Result<ShrinkResult> {
         .with_context(|| format!("opening {}", src_path.display()))?;
     let mut dev = OverlayDev::new(src, inplace)?;
 
-    log.stage("Gathering data");
+    log.stage("Reading the image");
     let table =
         read_table(&mut dev, before).map_err(|e| anyhow!("{e}. Possibly invalid image."))?;
     for p in &table.parts {
@@ -186,7 +188,7 @@ pub fn run(opts: &ShrinkOptions, log: &JobReporter) -> Result<ShrinkResult> {
         }
 
         // checkFilesystem
-        log.stage("Checking filesystem");
+        log.stage("Checking the filesystem");
         if fs.has_incompat(INCOMPAT_RECOVER) {
             if journal::replay(&mut fs, log)? {
                 drop(fs);
@@ -220,7 +222,7 @@ pub fn run(opts: &ShrinkOptions, log: &JobReporter) -> Result<ShrinkResult> {
         if logical && opts.autoexpand {
             log.info("WARNING: PiShrink does not yet support autoexpanding of this type of image");
         } else if opts.autoexpand {
-            log.stage("Enabling auto-expand on first boot");
+            log.stage("Adding the first-boot expand script");
             let mut al = whole_fs_allocator(&fs, &s);
             if set_autoexpand(&mut fs, &mut s, &mut al, log)? {
                 s = full_scan(&mut fs, log)?;
@@ -257,7 +259,8 @@ pub fn run(opts: &ShrinkOptions, log: &JobReporter) -> Result<ShrinkResult> {
         drop(fs);
         let keep = part.start + target * bs;
         if !inplace {
-            log.stage(&format!(
+            log.stage("Copying the image");
+            log.info(&format!(
                 "Copying {} to {}...",
                 src_path.display(),
                 out_path.as_ref().unwrap().display()
@@ -284,10 +287,10 @@ pub fn run(opts: &ShrinkOptions, log: &JobReporter) -> Result<ShrinkResult> {
         let mut fs = Fs::open(&mut pdev)?;
 
         if target < current {
-            log.stage("Shrinking filesystem");
+            log.stage("Shrinking the filesystem");
             let s = full_scan(&mut fs, log)?;
             shrink(&mut fs, s, target, log)?;
-            log.stage("Zeroing any free space left");
+            log.stage("Zeroing free space");
             let s = full_scan(&mut fs, log).context("post-shrink consistency check failed")?;
             let zeroed = zero_free(&mut fs, &s.used, log)?;
             log.info(&format!("Zeroed {}", human(zeroed)));
@@ -302,11 +305,11 @@ pub fn run(opts: &ShrinkOptions, log: &JobReporter) -> Result<ShrinkResult> {
     // --- partition table + truncate ---------------------------------------
     let mut table = table;
     if new_blocks < current_blocks {
-        log.stage("Shrinking partition");
+        log.stage("Shrinking the partition");
         let newsize = (new_blocks * blocksize).div_ceil(512) * 512;
         table.resize(&mut dev, part.number, newsize)?;
     }
-    log.stage("Checking for unpartitioned space");
+    log.stage("Trimming the image file");
     let final_len = table.required_len();
     {
         let f = dev.output().ok_or_else(|| anyhow!("no output"))?;
@@ -325,7 +328,7 @@ pub fn run(opts: &ShrinkOptions, log: &JobReporter) -> Result<ShrinkResult> {
     let mut path = out_path.clone().unwrap_or_else(|| src_path.clone());
     if opts.compression != Compression::None {
         log.stage(&format!(
-            "Using {}{} on the shrunk image",
+            "Compressing with {}{}",
             match opts.compression {
                 Compression::Gzip if opts.parallel => "pigz-style parallel gzip",
                 Compression::Gzip => "gzip",

@@ -62,6 +62,10 @@ impl<D: BlockDev + ?Sized> BlockDev for OffsetDev<'_, D> {
 /// Progress / log sink used by the long-running filesystem operations.
 pub trait Reporter {
     fn info(&self, msg: &str);
+    /// Start a new named step of a long operation.
+    fn stage(&self, msg: &str) {
+        self.info(msg)
+    }
     fn verbose(&self, msg: &str) {
         let _ = msg;
     }

@@ -10,6 +10,7 @@
 // No console window when double-clicked; the CLI re-attaches to the parent console.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+pub mod analyze;
 pub mod cli;
 pub mod compress;
 pub mod disk;
@@ -37,8 +38,11 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     #[cfg(windows)]
     {
-        if args.len() <= 1 {
-            if let Err(e) = gui::run() {
+        // No arguments, or a single image file ("Open with diskman" / dropped on the exe): open the window.
+        let open_file = (args.len() == 2 && std::path::Path::new(&args[1]).is_file())
+            .then(|| std::path::PathBuf::from(&args[1]));
+        if args.len() <= 1 || open_file.is_some() {
+            if let Err(e) = gui::run(open_file) {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{
                     MB_ICONERROR, MB_OK, MessageBoxW,
                 };

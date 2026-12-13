@@ -12,7 +12,7 @@ diskman is a single, dependency-free Windows program (written in Rust) that does
    It writes raw, compressed and virtual-machine images (VHD, VHDX, VDI, VMDK, E01) to SD cards and
    USB drives, and saves disks back to image files.
 
-![diskman](assets/screenshot.png)
+![diskman](assets/screens.png)
 
 ## Download
 
@@ -20,11 +20,22 @@ Get `diskman.exe` from the [Releases](https://github.com/effishen/diskman/releas
 the latest build artifact from [Actions](https://github.com/effishen/diskman/actions).
 There is nothing to install. Windows asks for administrator rights because raw disk access requires them.
 
+## Using it
+
+Double-click `diskman.exe` and pick one of four tasks: **Shrink an image**, **Write to a disk**,
+**Back up a disk**, or **Verify & checksum**. Each is a short guided screen. Choose the image and
+check the options (the defaults are sensible), then press the button in the bottom bar. A progress
+screen lists every step, and the result screen offers the natural next step. After a shrink, for
+example, **Write it to a disk** flashes the shrunk image straight away.
+
+You can also drop an image onto the window, or open one with diskman ("Open with…" in Explorer, or
+drop it on `diskman.exe`). diskman then asks whether to shrink it, write it or verify it.
+
 ## Shrinking an image
 
-1. Double-click `diskman.exe`.
-2. Click **Choose an image and shrink it…**, then pick your `.img`.
-3. Pick where to save the shrunk image.
+1. **Shrink an image** → choose your `.img`. diskman shows its partitions, how much space is used,
+   and roughly how small it will get. Compressed images (`.img.xz`, `.zip`, …) are extracted first.
+2. Press **Shrink…** and choose where to save the result.
 
 The original file is never modified. With default settings the result is exactly what PiShrink produces:
 

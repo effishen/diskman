@@ -258,8 +258,10 @@ pub fn write_image(
             ));
         }
     }
+    log.stage("Preparing the disk");
     log.info(&format!("Writing to {}", info.label()));
     let mut disk = Disk::open(info, true, log)?;
+    log.stage("Writing");
     let sec = disk.sector().max(512) as usize;
     let mut hs = Hashers::new(&opts.hashes);
     let mut buf = AlignedBuf::new(CHUNK);
@@ -306,6 +308,7 @@ pub fn write_image(
         verify_against(image, &mut disk, log)?;
     }
     if opts.eject {
+        log.stage("Ejecting");
         match disk.eject() {
             Ok(()) => log.info("Disk ejected - it is safe to remove it"),
             Err(e) => log.info(&format!("Could not eject: {e:#}")),
@@ -316,7 +319,7 @@ pub fn write_image(
 
 /// Compare an image with what is on a disk.
 pub fn verify_against(image: &Path, disk: &mut Disk, log: &dyn Reporter) -> Result<()> {
-    log.info("Verifying...");
+    log.stage("Verifying");
     let mut img = open_image(image)?;
     let sec = disk.sector().max(512) as usize;
     let mut a = vec![0u8; CHUNK];

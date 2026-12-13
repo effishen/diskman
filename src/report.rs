@@ -12,6 +12,8 @@ use std::time::Instant;
 pub struct JobState {
     pub lines: Vec<String>,
     pub stage: String,
+    /// Every stage reached so far, in order.
+    pub stages: Vec<String>,
     pub done: u64,
     pub total: u64,
     pub finished: Option<Result<String, String>>,
@@ -66,9 +68,10 @@ impl JobReporter {
             s.lines.push(line);
         }
     }
-    pub fn stage(&self, msg: &str) {
+    fn stage_impl(&self, msg: &str) {
         if let Ok(mut s) = self.job.state.lock() {
             s.stage = msg.to_string();
+            s.stages.push(msg.to_string());
             s.done = 0;
             s.total = 0;
             s.stage_started = Some(Instant::now());
@@ -90,6 +93,9 @@ impl JobReporter {
 impl Reporter for JobReporter {
     fn info(&self, msg: &str) {
         self.push(msg);
+    }
+    fn stage(&self, msg: &str) {
+        self.stage_impl(msg);
     }
     fn verbose(&self, msg: &str) {
         if self.verbose {
