@@ -45,12 +45,14 @@ drop it on `diskman.exe`). diskman then asks whether to shrink it, write it or v
    and roughly how small it will get. Compressed images (`.img.xz`, `.zip`, …) are extracted first.
 2. Press **Shrink…** and choose where to save the result.
 
-The original file is never modified. With default settings the result is exactly what PiShrink produces:
+The original file is never modified. The result is what PiShrink produces:
 
 * the filesystem is checked and repaired the way `e2fsck -p` would. This covers journal replay after
   an unclean shutdown, orphaned inodes, link counts, bitmaps and free counts
-* `/etc/rc.local` is replaced by PiShrink's first-boot script, so the Pi grows the filesystem back
-  to fill the SD card on first boot. The original is kept as `rc.local.bak`
+* optionally, `/etc/rc.local` is replaced by PiShrink's first-boot script, so the Pi grows the
+  filesystem back to fill the SD card on first boot. The original is kept as `rc.local.bak`. This is
+  **off by default** in the window (switch on "Grow back to fill the SD card on first boot"). The
+  `diskman shrink` command keeps PiShrink's behaviour (on, `-s` to skip) so existing scripts work.
 * the filesystem is shrunk to its minimum size plus a little headroom (PiShrink's 5000/1000/100-block rule)
 * free space is zeroed so the image compresses well
 * the partition is shrunk and the image file truncated
@@ -110,7 +112,9 @@ can never be written to. Every volume on the target is locked and dismounted bef
 * *Read only allocated partitions*: stops at the end of the last partition, like Win32 Disk Imager. For GPT
   disks a valid backup header is written at the new end.
 * compress on the fly (gzip, or multi-threaded xz)
-* *Shrink the image afterwards*: card → shrunk image in one step
+* *Shrink the image (PiShrink)*: card → shrunk image in one job. The image is shrunk in place as soon
+  as it has been read, so it needs no extra copy and about half the free space of read-then-shrink.
+  From a terminal: `diskman read --shrink [-e] [-z|-Z] <disk> out.img` (`-e` adds the grow-back script)
 * verify, and MD5/SHA-1/SHA-256
 
 ## Verify / checksum

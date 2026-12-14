@@ -379,3 +379,73 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 #[allow(dead_code)]
 fn _assert_send(_: File) {}
+
+/// Read a disk and shrink the image in one job.
+///
+/// The disk (up to the end of its last partition) is read into a temporary
+/// file next to `out`, which is then shrunk *in place* — no second copy, so
+/// it needs about half the disk space of read-then-shrink — and finally
+/// renamed to `out` (with `.gz` / `.xz` added when compressing).
+/// `sopts.input` and `sopts.output` are ignored.
+pub fn read_and_shrink(
+    disk: &crate::disk::DiskInfo,
+    out: &Path,
+    sopts: &ShrinkOptions,
+    log: &JobReporter,
+) -> Result<ShrinkResult> {
+    let ext = sopts.compression.ext();
+    let base = if !ext.is_empty() && out.extension().and_then(|e| e.to_str()) == Some(ext) {
+        out.with_extension("")
+    } else {
+        out.to_path_buf()
+    };
+    let final_path = if ext.is_empty() {
+        base.clone()
+    } else {
+        PathBuf::from(format!("{}.{ext}", base.display()))
+    };
+    if final_path.exists() && !sopts.overwrite {
+        bail!("{} already exists", final_path.display());
+    }
+    let name = base
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "image.img".into());
+    let tmp = base.with_file_name(format!("{name}.diskman-tmp"));
+    let ropts = crate::imager::ReadOptions {
+        allocated_only: true,
+        ..Default::default()
+    };
+    let cleanup = |t: &Path| {
+        let _ = std::fs::remove_file(t);
+        for e in ["gz", "xz"] {
+            let _ = std::fs::remove_file(format!("{}.{e}", t.display()));
+        }
+    };
+    if let Err(e) = crate::imager::read_disk(disk, &tmp, &ropts, log) {
+        cleanup(&tmp);
+        return Err(e);
+    }
+    let mut o = sopts.clone();
+    o.input = tmp.clone();
+    o.output = None; // in place
+    let r = match run(&o, log) {
+        Ok(r) => r,
+        Err(e) => {
+            cleanup(&tmp);
+            return Err(e);
+        }
+    };
+    if final_path.exists() {
+        std::fs::remove_file(&final_path)
+            .with_context(|| format!("replacing {}", final_path.display()))?;
+    }
+    std::fs::rename(&r.path, &final_path)
+        .with_context(|| format!("saving {}", final_path.display()))?;
+    log.info(&format!("Saved {}", final_path.display()));
+    Ok(ShrinkResult {
+        path: final_path,
+        before: r.before,
+        after: r.after,
+    })
+}

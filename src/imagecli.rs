@@ -80,6 +80,9 @@ const HELP: &str = "diskman disk commands:
   list [-a]                                  list removable disks (-a: all disks)
   read [-a] [-z|-Z] [--hash md5,sha1,sha256] [--verify] <disk> <out.img>
                                              save a disk (-a: only allocated partitions)
+  read --shrink [-e] [-r] [-z|-Z] [-f] <disk> <out.img>
+                                             save a disk and shrink it in one go
+                                             (-e: grow back to fill the card on first boot)
   write [--verify] [--hash ...] [--eject] [--yes] [--allow-fixed] <image> <disk>
                                              write raw/.gz/.xz/.zst/.zip/VHD/VHDX/VDI/VMDK/E01
   verify <image> <disk>                      compare an image with a disk
@@ -114,9 +117,28 @@ pub fn main(cmd: &str, args: &[String]) -> Option<Result<i32>> {
             }
             "read" => {
                 if p.len() != 2 {
-                    bail!("usage: diskman read [-a] [-z|-Z] <disk> <out.img>");
+                    bail!("usage: diskman read [-a] [-z|-Z] [--shrink [-e] [-r]] <disk> <out.img>");
                 }
                 let d = find_disk(&p[0])?;
+                if f.iter().any(|x| x == "--shrink" || x == "-S") {
+                    let so = crate::pishrink::ShrinkOptions {
+                        autoexpand: f.iter().any(|x| x == "-e" || x == "--expand"),
+                        repair: f.iter().any(|x| x == "-r"),
+                        compression: if f.iter().any(|x| x == "-Z") {
+                            Compression::Xz
+                        } else if f.iter().any(|x| x == "-z") {
+                            Compression::Gzip
+                        } else {
+                            Compression::None
+                        },
+                        parallel: true,
+                        verbose: f.iter().any(|x| x == "-v"),
+                        overwrite: f.iter().any(|x| x == "-f"),
+                        ..Default::default()
+                    };
+                    crate::pishrink::read_and_shrink(&d, Path::new(&p[1]), &so, &rep)?;
+                    return Ok(0);
+                }
                 let opts = ReadOptions {
                     allocated_only: f.iter().any(|x| x == "-a" || x == "--allocated"),
                     compression: if f.iter().any(|x| x == "-Z") {

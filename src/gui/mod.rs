@@ -197,7 +197,7 @@ fn disk_detail(d: &DiskInfo) -> String {
     s
 }
 
-fn shrink_plan(extract: bool, expand: bool, compress: bool) -> Vec<&'static str> {
+fn shrink_plan(extract: bool, expand: bool, compress: bool, copy: bool) -> Vec<&'static str> {
     let mut p = Vec::new();
     if extract {
         p.push("Extracting the image");
@@ -207,8 +207,10 @@ fn shrink_plan(extract: bool, expand: bool, compress: bool) -> Vec<&'static str>
     if expand {
         p.push("Adding the first-boot expand script");
     }
+    if copy {
+        p.push("Copying the image");
+    }
     p.extend([
-        "Copying the image",
         "Shrinking the filesystem",
         "Zeroing free space",
         "Shrinking the partition",
@@ -252,7 +254,7 @@ impl App {
         let mut app = App {
             screen: Screen::Home,
             sh_image: None,
-            sh_expand: true,
+            sh_expand: false,
             sh_comp: Compression::None,
             sh_repair: false,
             sh_parallel: true,
@@ -710,7 +712,12 @@ impl App {
             overwrite: true,
         };
         let logfile = self.debug_log.then(|| out.with_file_name("diskman.log"));
-        let plan = shrink_plan(!raw, self.sh_expand, self.sh_comp != Compression::None);
+        let plan = shrink_plan(
+            !raw,
+            self.sh_expand,
+            self.sh_comp != Compression::None,
+            true,
+        );
         self.start("Shrinking image", Icon::Shrink, plan, logfile, move |rep| {
             let mut o = opts;
             let mut tmp = None;
@@ -852,23 +859,20 @@ impl App {
         };
         let mut plan = vec!["Reading the disk"];
         if shrink {
+            // read_and_shrink shrinks the freshly read file in place: no copy step
             plan.extend(shrink_plan(
                 false,
                 sopts.autoexpand,
                 comp != Compression::None,
+                false,
             ));
         } else if ropts.verify {
             plan.push("Verifying");
         }
         self.start("Backing up disk", Icon::Backup, plan, None, move |rep| {
             if shrink {
-                let tmp = out.with_extension("diskman-tmp.img");
-                imager::read_disk(&disk, &tmp, &ropts, rep)?;
-                let mut so = sopts;
-                so.input = tmp.clone();
-                let r = pishrink::run(&so, rep);
-                let _ = std::fs::remove_file(&tmp);
-                let r = r?;
+                let _ = &ropts;
+                let r = pishrink::read_and_shrink(&disk, &out, &sopts, rep)?;
                 Ok(Success {
                     title: "Backup saved".into(),
                     message: format!("{} was saved and shrunk.", disk_title(&disk)),
@@ -994,7 +998,7 @@ impl App {
                 Screen::Shrink,
                 Icon::Shrink,
                 "Shrink an image",
-                "Make a Raspberry Pi image as small as possible. It grows back to fill the card on first boot.",
+                "Make a Raspberry Pi image as small as possible, optionally growing back to fill the card on first boot.",
             ),
             (
                 Screen::Write,
@@ -1279,7 +1283,7 @@ impl App {
                 ui,
                 &mut self.sh_expand,
                 "Grow back to fill the SD card on first boot",
-                "Recommended for Raspberry Pi OS. Adds PiShrink's one-time resize script.",
+                "Adds PiShrink's one-time resize script to the image. Leave off to keep the image exactly as it is.",
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -1392,8 +1396,21 @@ impl App {
                 ui,
                 &mut self.bk_shrink,
                 "Shrink the image (PiShrink)",
-                "Smallest possible image of a Raspberry Pi card; it grows back on first boot.",
+                "Read and shrink in one go, with no extra copy.",
             );
+            if self.bk_shrink {
+                ui.horizontal(|ui| {
+                    ui.add_space(22.0);
+                    ui.vertical(|ui| {
+                        toggle_row(
+                            ui,
+                            &mut self.sh_expand,
+                            "Grow back to fill the SD card on first boot",
+                            "Adds PiShrink's one-time resize script to the image.",
+                        );
+                    });
+                });
+            }
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width() - 230.0);
