@@ -195,14 +195,14 @@ sources build a command-line-only `diskman` (useful for scripting and for the te
 
 ## Releasing
 
-Bump `version` in `Cargo.toml`, commit, then tag and push:
+Releases are automatic. Every push to `main` that passes CI (the Windows build and the Linux
+end-to-end tests) is published as a GitHub release with `diskman.exe` and a `diskman.exe.sha256`
+checksum, and every running diskman will offer the update.
 
-```
-git tag v0.2.0 && git push origin v0.2.0
-```
-
-CI builds `diskman.exe`, publishes it with a `diskman.exe.sha256` checksum as a GitHub release, and every
-running diskman will offer the update.
+* The version goes up one patch number per release (0.1.1, 0.1.2, ...). For a bigger jump, set
+  `version` in `Cargo.toml` (e.g. `0.2.0`) and the next release uses it.
+* Pushes that only touch `*.md`, `LICENSE` or `docs/` don't build or release.
+* Put `[no release]` in the commit message to build and test without releasing.
 
 ## License
 

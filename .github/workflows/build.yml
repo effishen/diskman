@@ -3,24 +3,50 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    paths-ignore: ["**.md", "LICENSE", "docs/**"]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# One run at a time on main, so two pushes never pick the same version number.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RELEASE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[no release]') }}
+
 jobs:
   windows:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Tag matches Cargo.toml version
-        if: startsWith(github.ref, 'refs/tags/v')
+      # Release version = the larger of Cargo.toml's version and (latest release + 1 patch).
+      # Bump Cargo.toml yourself for a minor/major release; patch numbers take care of themselves.
+      - name: Pick release version
+        id: version
+        if: env.RELEASE == 'true'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          test "v$v" = "$GITHUB_REF_NAME" || { echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $v"; exit 1; }
+          cargo_v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null) || latest=""
+          latest=${latest#v}
+          if [ -n "$latest" ]; then
+            IFS=. read -r ma mi pa <<< "$latest"
+            next="$ma.$mi.$((pa + 1))"
+            v=$(printf '%s\n%s\n' "$cargo_v" "$next" | sort -V | tail -1)
+          else
+            v=$cargo_v
+          fi
+          echo "latest release: ${latest:-none}, Cargo.toml: $cargo_v, releasing: $v"
+          sed -i "0,/^version = \".*\"/s//version = \"$v\"/" Cargo.toml
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
         run: cargo build --profile dist
       - name: Unit tests
@@ -37,14 +63,6 @@ jobs:
           path: |
             target/dist/diskman.exe
             target/dist/diskman.exe.sha256
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            target/dist/diskman.exe
-            target/dist/diskman.exe.sha256
-          generate_release_notes: true
 
   linux-e2e:
     runs-on: ubuntu-latest
@@ -69,3 +87,23 @@ jobs:
         run: sudo -E tests/extra.sh
       - name: Image formats
         run: sudo -E tests/formats.sh /tmp/t_pi_out.img
+
+  # Publish only after both the Windows build and the Linux end-to-end tests pass.
+  release:
+    needs: [windows, linux-e2e]
+    if: needs.windows.outputs.version != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: diskman-windows-x64
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.windows.outputs.version }}
+          name: diskman ${{ needs.windows.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            diskman.exe
+            diskman.exe.sha256
+          generate_release_notes: true
+          make_latest: true
